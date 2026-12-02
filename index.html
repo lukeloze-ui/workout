@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Workout routine</title>
 <meta name="theme-color" content="#f6f8f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1e2428" media="(prefers-color-scheme: dark)">
@@ -22,7 +22,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
-.wrap{max-width:600px;margin:0 auto;padding:16px max(4vw,14px) 48px}
+.wrap{max-width:600px;margin:0 auto;padding:calc(16px + var(--safe-area-inset-top,env(safe-area-inset-top,0px))) max(4vw,14px) calc(48px + var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))}
 .num,h1,h2{font-family:"Barlow Condensed","Roboto Condensed",sans-serif-condensed,Inter,sans-serif}
 .pill.btnish{cursor:pointer;background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600;min-height:32px}
 .backup{margin-top:22px;padding-top:6px;border-top:1px solid var(--line)}
@@ -111,6 +111,11 @@ label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
 .drill span:nth-child(2){flex:1}.drill small{color:var(--mute);white-space:nowrap}
 .dates{margin-bottom:12px}input[type=date],select{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:10px}
 .banner{border:1px dashed var(--warm);color:var(--warm);border-radius:var(--r);padding:8px 10px;font-size:14px;margin:0 0 12px}
+.times{display:grid;grid-template-columns:minmax(0,1fr) 9em;gap:8px;align-items:center;padding:0 8px 8px}.times label{margin:0;color:var(--ink)}
+input[type=time]{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:10px}
+.sheet{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet>div{background:var(--bg);width:100%;max-width:600px;max-height:92vh;overflow:auto;padding:16px 16px calc(20px + var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)));border-radius:12px 12px 0 0}
+.sheet h2{margin:0 0 10px;font-size:28px}.sheet .row{margin-bottom:8px}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.arc,.toast{transition:none}}
 @media(max-width:380px){.tabs button{font-size:12.5px}.ctrl{grid-template-columns:repeat(3,minmax(0,1fr))}.ctrl .go{grid-column:1/-1}}
@@ -129,7 +134,9 @@ label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
 
 <section id="v-week">
   <p class="today-sum" id="todaysum"></p>
+  <div id="alarmwarn"></div>
   <div id="todaygo"></div>
+  <button class="btn wide" data-a="silence" id="silence" style="margin-bottom:8px" hidden></button>
   <ul class="sched" id="sched"></ul>
   <p class="help">Tap a day to plan it. The plan repeats every week.</p>
 </section>
@@ -241,6 +248,23 @@ label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
   <button class="btn go wide" data-a="savecfg" style="margin-top:8px">Save</button>
 </section>
 </div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sh-name"><div>
+  <h2 id="sh-name"></h2>
+  <button class="btn go wide" data-a="sh-start" style="margin-bottom:12px">Start now</button>
+  <div id="sh-snooze">
+    <label>Snooze</label>
+    <div class="row"><button class="btn go" data-snooze="5">5 min</button><button class="btn" data-snooze="15">15 min</button><button class="btn" data-snooze="60">60 min</button></div>
+    <div class="row"><input type="number" id="sh-mins" min="1" max="1440" inputmode="numeric" placeholder="Other (minutes)" aria-label="Snooze minutes"><button class="btn" data-a="sh-custom">Snooze</button></div>
+  </div>
+  <div class="sec"><h3>Or skip today</h3>
+    <label for="sh-reason">Reason</label>
+    <select id="sh-reason"><option value="busy">Busy</option><option value="injured">Injured</option><option value="other">Other activity</option></select>
+    <label for="sh-detail" style="margin-top:8px">Details</label>
+    <textarea id="sh-detail" rows="2" maxlength="500" placeholder="e.g. 2 hour bike ride instead"></textarea>
+    <button class="btn wide" data-a="sh-skip" style="margin-top:8px">Skip this one</button>
+  </div>
+  <button class="link" data-a="sh-close">Close</button>
+</div></div>
 <div class="toast" id="toast"></div>
 <script>
 {
@@ -250,19 +274,24 @@ const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 const DEF_TEXT="Side plank (left) — 60s\nSide plank (right) — 60s\nCurl-ups — 10\nCaptain's chair knee raises — 10\nAustralian rows — 3x8";
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],ORDER=[1,2,3,4,5,6,0],C=552.92;
 const cleanDays=d=>Array.isArray(d)?[...new Set(d.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<=6))]:[];
-const cleanRoutine=(r,i)=>({id:String(r&&r.id||'r'+Date.now()+'_'+i).slice(0,40),name:String(r&&r.name||'Routine '+(i+1)).trim().slice(0,40)||'Routine '+(i+1),text:typeof(r&&r.text)==='string'?r.text:'',days:cleanDays(r&&r.days)});
+const cleanTimes=t=>Object.fromEntries(Object.entries(t&&typeof t==='object'?t:{}).filter(([d,v])=>/^[0-6]$/.test(d)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)));
+const cleanRoutine=(r,i)=>({id:String(r&&r.id||'r'+Date.now()+'_'+i).slice(0,40),name:String(r&&r.name||'Routine '+(i+1)).trim().slice(0,40)||'Routine '+(i+1),text:typeof(r&&r.text)==='string'?r.text:'',days:cleanDays(r&&r.days),times:cleanTimes(r&&r.times)});
 function cleanCfg(d){d=d&&typeof d==='object'?d:{};
   let routines=Array.isArray(d.routines)&&d.routines.length?d.routines.slice(0,30).map(cleanRoutine)
-    :[{id:'r1',name:'Core & rows',text:typeof d.text==='string'&&d.text.trim()?d.text:DEF_TEXT,days:Array.isArray(d.days)?cleanDays(d.days):[1,3,5]}];
+    :[{id:'r1',name:'Core & rows',text:typeof d.text==='string'&&d.text.trim()?d.text:DEF_TEXT,days:Array.isArray(d.days)?cleanDays(d.days):[1,3,5],times:{}}];
   const seen=new Set();routines=routines.filter(r=>!seen.has(r.id)&&seen.add(r.id));
   const a=d.auto||{},num=(v,def,max)=>v!==''&&v!=null&&Number.isFinite(+v)?Math.max(0,Math.min(max,+v)):def;
-  return{routines,auto:{mode:['pct','num','off'].includes(a.mode)?a.mode:'pct',pct:num(a.pct,10,100),sec:num(a.sec,5,600),reps:num(a.reps,1,100)},rest:Number.isFinite(+d.rest)&&d.rest!==''?Math.max(0,Math.min(600,+d.rest)):60,ready:Number.isFinite(+d.ready)&&d.ready!==''?Math.max(0,Math.min(30,+d.ready)):5,voice:d.voice!==false}}
+  return{routines,auto:{mode:['pct','num','off'].includes(a.mode)?a.mode:'pct',pct:num(a.pct,10,100),sec:num(a.sec,5,600),reps:num(a.reps,1,100)},silenced:typeof d.silenced==='string'?d.silenced:'',rest:Number.isFinite(+d.rest)&&d.rest!==''?Math.max(0,Math.min(600,+d.rest)):60,ready:Number.isFinite(+d.ready)&&d.ready!==''?Math.max(0,Math.min(30,+d.ready)):5,voice:d.voice!==false}}
 let cfg=cleanCfg(LS.get('wr.cfg',{}));
 const rById=id=>cfg.routines.find(r=>r.id===id);
 let sel=null,edit=null;
 function pickDefault(){const td=new Date().getDay(),last=LS.get('wr.sel',null);
   return(cfg.routines.find(r=>r.days.includes(td))||rById(last)||cfg.routines[0]).id}
 let sessions=LS.get('wr.sessions',[]);if(!Array.isArray(sessions))sessions=[];
+let skips=LS.get('wr.skips',[]);if(!Array.isArray(skips))skips=[];
+// Present only inside the Android app; the website has no alarms.
+const native=window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()
+  ?(m,o)=>window.Capacitor.nativePromise('Alarms',m,o||{}):null;
 let run=null,ac=null,wl=null,rec=null,listening=false,deferred=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
@@ -284,12 +313,13 @@ function store(){if(!LS.set('wr.sessions',sessions))toast('Could not save — ph
 function audio(){if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}try{ac&&ac.resume()}catch(e){}}
 function beep(f=880,d=.12,v=.3){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.02)}catch(e){}}
 function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
-function speak(t){if(!cfg.voice)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function speak(t){if(!cfg.voice)return;if(native){native('speak',{text:t}).catch(()=>{});return}try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
 function wake(t,on){const e=$('#wake');e.textContent=t;e.classList.toggle('on',!!on)}
 function keepAwake(){
+  if(native){native('keepScreen',{on:true}).then(()=>wake('Screen on',1),()=>wake('Screen may sleep'));return}
   if(!('wakeLock' in navigator)){wake('Screen may sleep');return}
   navigator.wakeLock.request('screen').then(l=>{wl=l;wake('Screen on',1);l.addEventListener('release',()=>{wl=null;if(run&&!run.over)wake('Screen may sleep')})}).catch(()=>wake('Screen may sleep'))}
-function letSleep(){try{wl&&wl.release()}catch(e){}wl=null;wake('')}
+function letSleep(){if(native)native('keepScreen',{on:false}).catch(()=>{});try{wl&&wl.release()}catch(e){}wl=null;wake('')}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&run&&!run.over&&!wl)keepAwake()});
 
 /* ---------- running a workout ---------- */
@@ -466,7 +496,9 @@ function analysis(list,a,b){
     if(ex.length>1){out.push('Strongest: '+ex[ex.length-1].name+' ('+pc(ex[ex.length-1].p)+').');out.push('Needs work: '+ex[0].name+' ('+pc(ex[0].p)+').')}
     const per=cfg.routines.filter(r=>view.level==='all'||r.id===view.rid).reduce((n,r)=>n+r.days.length,0);
     const from=Math.max(a,list[0].s.ts),expect=Math.round(per*(Math.min(b,Date.now())-from)/(7*DAY));
-    if(expect>0)out.push(list.length+' workouts against about '+expect+' planned (current plan, since your first one in this range).')}
+    const mine=skips.filter(k=>k.ts>=from&&k.ts<=b&&(view.level==='all'||k.routineId===view.rid));
+    const due=Math.max(0,expect-mine.filter(k=>k.reason==='injured').length);
+    if(due>0)out.push(list.length+' workouts against about '+due+' planned (current plan, since your first one in this range, injured skips left out).')}
   else{
     const got=list.map(r=>mean((r.items[0].done||[]).filter(v=>v!=null))).filter(v=>v!=null),time=list[0].items[0].kind==='time';
     const f=v=>time?fmt(v):Math.round(v*10)/10+' reps';
@@ -484,7 +516,7 @@ function renderStats(){
   const title=view.level==='all'?'Everything':view.level==='routine'?rName(view.rid):view.name;
   let html=(view.level==='all'?'':'<button class="link" data-view="'+(view.level==='ex'?'routine':'all')+'">‹ '+esc(view.level==='ex'?rName(view.rid):'Everything')+'</button>')+
     '<h2 style="margin:0 0 6px;font-size:28px">'+esc(title)+'</h2>';
-  if(!list.length||b<a){$('#sbody').innerHTML=html+'<p class="empty">No workouts in these dates.</p>';return}
+  if(!list.length||b<a){$('#sbody').innerHTML=html+'<p class="empty">No workouts in these dates.</p>'+skipList(a,b);return}
   buckets=bucketise(list,a,b);if(bucket!=null&&!buckets[bucket])bucket=null;
   const sel=bucket!=null?buckets[bucket]:null;
   html+='<p class="today-sum">'+dot(p)+'<b>'+pc(p)+'</b> complete · '+list.length+' workout'+(list.length===1?'':'s')+'</p>'+barChart()+
@@ -497,7 +529,10 @@ function renderStats(){
   if(view.level!=='ex')html+='<div class="sec"><h3>Exercises, weakest first</h3>'+exGroups(list).map(g=>{const id=g.k.slice(0,g.k.indexOf('|'));
     return drill('data-view="ex" data-rid="'+esc(id)+'" data-name="'+esc(g.name)+'"',g.name+(view.level==='all'&&cfg.routines.length>1?' ('+rName(id)+')':''),g.p,g.ps.length+'×')}).join('')+'</div>';
   else html+='<div class="sec"><h3>Recent</h3><ul class="sum">'+list.slice(-10).reverse().map(r=>'<li><span>'+dot(r.p)+esc(dayStr(r.s.ts))+'</span><span class="v">'+esc(doneTxt(r.items[0]))+'</span></li>').join('')+'</ul></div>';
-  $('#sbody').innerHTML=html}
+  $('#sbody').innerHTML=html+skipList(a,b)}
+function skipList(a,b){
+  const l=view.level==='ex'?[]:skips.filter(k=>k.ts>=a&&k.ts<=b&&(view.level==='all'||k.routineId===view.rid)).sort((x,y)=>y.ts-x.ts);
+  return l.length?'<div class="sec"><h3>Skipped ('+l.length+')</h3><ul class="sum">'+l.slice(0,20).map(k=>'<li><span>'+esc(dayStr(k.ts)+' · '+k.routine)+'</span><span>'+esc(skipText(k))+'</span></li>').join('')+'</ul></div>':''}
 function autoFields(){const m=$('#amode').value;$('#apct').hidden=m!=='pct';$('#anum').hidden=m!=='num'}
 
 /* ---------- test data ---------- */
@@ -522,6 +557,61 @@ function addTest(){
 function removeTest(){sessions=sessions.filter(s=>!s.test);store();view={level:'all'};bucket=null;refreshAll();toast('Test data removed')}
 function refreshAll(){renderIdle();renderHistory();renderStats()}
 
+/* ---------- alarms, snooze, skip, silence ---------- */
+const SKIP={busy:'Busy',injured:'Injured',other:'Other activity'};
+const skipText=k=>SKIP[k.reason]+(k.detail?': '+k.detail:'');
+function dayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+let sheetFor=null;
+// The next 60 days of alarms, so they keep working if the app isn't opened for a while.
+function timetable(){
+  const alarms=[],today=dayKey(new Date());
+  const handled=(id,day)=>skips.some(k=>k.routineId===id&&k.day===day)||sessions.some(s=>!s.test&&rid(s)===id&&dayKey(new Date(s.ts))===day);
+  for(let i=0;i<60;i++){const d=new Date();d.setDate(d.getDate()+i);const key=dayKey(d),wd=d.getDay();
+    if(cfg.silenced===key)continue;
+    for(const r of cfg.routines){const t=r.times[wd];if(!t||!r.days.includes(wd)||handled(r.id,key))continue;
+      const at=new Date(d);at.setHours(+t.slice(0,2),+t.slice(3),0,0);
+      if(at.getTime()>Date.now())alarms.push({key:r.id+'|'+key,routineId:r.id,name:r.name,at:at.getTime()})}}
+  // Routines whose snoozes and showing notifications should be cleared.
+  const drop=cfg.routines.filter(r=>cfg.silenced===today||handled(r.id,today)).map(r=>r.id);
+  return{alarms,drop}}
+function syncAlarms(){
+  if(!native)return;
+  native('sync',timetable()).then(s=>{
+    const timed=cfg.routines.some(r=>r.days.some(d=>r.times[d]));
+    $('#alarmwarn').innerHTML=!timed?'<p class="help" style="margin:0 0 10px">No alarms set. Tap a day below to give a routine a time.</p>'
+      :!s.notifications?'<p class="banner">Notifications are off, so alarms won’t show. Turn them on in Android Settings → Apps → Workout.</p>'
+      :!s.exact?'<p class="banner">Alarms may be late. Allow “Alarms & reminders” for Workout in Android Settings.</p>':''},
+    ()=>toast('Could not set alarms'))}
+function openSheet(id,name){
+  sheetFor={id,name:(rById(id)||{}).name||name||'Workout'};
+  $('#sh-name').textContent=sheetFor.name;$('#sh-snooze').hidden=!native;$('#sh-mins').value='';$('#sh-detail').value='';$('#sh-reason').value='busy';$('#sheet').hidden=false}
+function closeSheet(){$('#sheet').hidden=true;sheetFor=null}
+function startFrom(id){closeSheet();if(!run){if(rById(id)){sel=id;LS.set('wr.sel',id)}renderIdle()}showTab('workout')}
+function snooze(mins){
+  mins=Math.round(+mins);if(!(mins>=1&&mins<=1440)){toast('Enter 1 to 1440 minutes');return}
+  native('snooze',{routineId:sheetFor.id,name:sheetFor.name,minutes:mins}).then(()=>{closeSheet();toast('Snoozed for '+mins+' min')},()=>toast('Could not snooze'))}
+function skipToday(){
+  const day=dayKey(new Date()),id=sheetFor.id;
+  skips=skips.filter(k=>!(k.day===day&&k.routineId===id)).concat({ts:Date.now(),day,routineId:id,routine:sheetFor.name,reason:$('#sh-reason').value,detail:$('#sh-detail').value.trim()});
+  LS.set('wr.skips',skips);closeSheet();renderIdle();toast('Skipped for today')}
+function fromNotification(){
+  if(!native)return;
+  native('opened').then(r=>{const o=r&&r.opened;if(!o)return;renderIdle();
+    if(o.what==='start')startFrom(o.routineId);else{showTab('week');openSheet(o.routineId,o.name)}},()=>{})}
+function alarmClick(e){
+  const t=e.target;
+  const sh=t.closest('[data-sheet]');if(sh){openSheet(sh.dataset.sheet);return true}
+  const un=t.closest('[data-unskip]');if(un){const day=dayKey(new Date());skips=skips.filter(k=>!(k.day===day&&k.routineId===un.dataset.unskip));LS.set('wr.skips',skips);renderIdle();return true}
+  const sn=t.closest('[data-snooze]');if(sn){snooze(sn.dataset.snooze);return true}
+  const a=(t.closest('[data-a]')||{dataset:{}}).dataset.a;
+  if(a==='sh-start')startFrom(sheetFor.id);
+  else if(a==='sh-custom')snooze($('#sh-mins').value);
+  else if(a==='sh-skip')skipToday();
+  else if(a==='sh-close'||t.id==='sheet')closeSheet();
+  else if(a==='silence'){const day=dayKey(new Date());cfg.silenced=cfg.silenced===day?'':day;persist();renderIdle();toast(cfg.silenced?'Silenced until tomorrow':'Alarms back on')}
+  else return false;
+  return true}
+
 /* ---------- voice notes ---------- */
 function setListening(on){listening=on;const m=$('#mic');m.classList.toggle('on',on);m.querySelector('span').textContent=on?'Stop':'Talk';if(!on)$('#partial').textContent=''}
 function stopMic(){try{rec&&rec.stop()}catch(e){}}
@@ -544,18 +634,22 @@ function renderWeek(){
   const done=(r,date)=>sessions.some(s=>rid(s)===r.id&&new Date(s.ts).toDateString()===date.toDateString());
   const label=(r,date)=>done(r,date)?'<s class="done">'+esc(r.name)+'</s>':esc(r.name);
   const planned=d=>cfg.routines.filter(r=>r.days.includes(d));
-  const now=planned(td),left=now.filter(r=>!done(r,today));
-  $('#todaysum').innerHTML=now.length?'You’ve got '+now.map(r=>'<b>'+label(r,today)+'</b>').join(' and ')+' planned today.'+(left.length?'':' All done.'):'<b>Rest day.</b> Nothing planned today.';
-  $('#todaygo').innerHTML=left.map(r=>'<button class="btn go wide" style="margin-bottom:8px" data-go="'+esc(r.id)+'">Go to '+esc(r.name)+'</button>').join('');
+  const now=planned(td),skipped=r=>skips.some(k=>k.routineId===r.id&&k.day===dayKey(today)),left=now.filter(r=>!done(r,today)&&!skipped(r)),
+    silenced=cfg.silenced===dayKey(today);
+  $('#todaysum').innerHTML=now.length?'You’ve got '+now.map(r=>'<b>'+label(r,today)+'</b>').join(' and ')+' planned today.'+(left.length?'':now.some(skipped)?' Nothing left.':' All done.'):'<b>Rest day.</b> Nothing planned today.';
+  $('#todaygo').innerHTML=left.map(r=>'<button class="btn go wide" style="margin-bottom:8px" data-go="'+esc(r.id)+'">Go to '+esc(r.name)+'</button><button class="link" style="margin:-6px 0 6px" data-sheet="'+esc(r.id)+'">'+(native?'Snooze or skip ':'Skip ')+esc(r.name)+'</button>').join('')+
+    skips.filter(k=>k.day===dayKey(today)).map(k=>'<p class="sub">Skipped '+esc(k.routine)+': '+esc(skipText(k))+' <button class="link" data-unskip="'+esc(k.routineId)+'">Undo</button></p>').join('');
+  const sb=$('#silence');sb.hidden=!native;sb.textContent=silenced?'Alarms silenced today · tap to turn back on':'Silence all alarms today';sb.classList.toggle('go',silenced);
   $('#sched').innerHTML=ORDER.map((d,i)=>{const date=new Date(mon);date.setDate(mon.getDate()+i);const list=planned(d),open=openDay===d;
     return'<li><button class="day'+(d===td?' now':'')+'" data-open="'+d+'" aria-expanded="'+open+'"><span><b>'+DAYS[d]+'</b> <small>'+date.getDate()+'</small></span>'+
-      '<span'+(list.length?'':' class="rest"')+'>'+(list.length?list.map(r=>label(r,date)).join(', '):'Rest')+'</span><small>'+(open?'Close':'Edit')+'</small></button>'+
-      (open?'<div class="days">'+cfg.routines.map(r=>'<button data-plan="'+esc(r.id)+'" aria-pressed="'+r.days.includes(d)+'">'+esc(r.name)+'</button>').join('')+'</div>':'')+'</li>'}).join('')}
+      '<span'+(list.length?'':' class="rest"')+'>'+(list.length?list.map(r=>label(r,date)+(r.times[d]?' <small>'+esc(r.times[d])+'</small>':'')).join(', '):'Rest')+'</span><small>'+(open?'Close':'Edit')+'</small></button>'+
+      (open?'<div class="days">'+cfg.routines.map(r=>'<button data-plan="'+esc(r.id)+'" aria-pressed="'+r.days.includes(d)+'">'+esc(r.name)+'</button>').join('')+'</div>'+
+        list.map(r=>'<div class="times"><label for="t-'+esc(r.id)+'">'+esc(r.name)+(native?' alarm':' time')+'</label><input type="time" id="t-'+esc(r.id)+'" data-time="'+esc(r.id)+'" value="'+esc(r.times[d]||'')+'"></div>').join(''):'')+'</li>'}).join('')}
 function showTab(t){
   document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));
   ['week','workout','history','stats','routine'].forEach(k=>$('#v-'+k).hidden=k!==t);if(t==='routine')renderRoutine();if(t==='week')renderWeek();if(t==='stats')renderStats()}
 function renderIdle(){
-  renderWeek();
+  renderWeek();syncAlarms();
   if(!rById(sel))sel=pickDefault();
   const r=rById(sel),exs=parse(r.text),list=allSessions(),today=new Date(),td=today.getDay(),days=r.days;
   $('#pick').innerHTML=cfg.routines.length>1?cfg.routines.map(x=>'<button data-pick="'+esc(x.id)+'" aria-pressed="'+(x.id===sel)+'"'+(x.days.includes(td)?' class="today"':'')+'>'+esc(x.name)+'</button>').join(''):'';
@@ -595,7 +689,7 @@ function draftIn(){const r=rById(edit);if(!r)return;
 function persist(){return LS.set('wr.cfg',cfg)}
 function preview(){const e=parse($('#rtext').value);$('#rprev').innerHTML=e.length?e.map(x=>'<li><span>'+esc(x.name)+'</span><span class="v">'+esc(x.sets>1?x.sets+' sets × ':'')+esc(x.kind==='time'?fmt(x.target)+' hold':x.target?x.target+' reps':'just do it')+'</span></li>').join(''):'<li><span class="v">Nothing yet</span></li>'}
 function saveCfg(){draftIn();toast(persist()?'Saved':'Could not save');renderIdle();renderRoutine()}
-function newRoutine(){draftIn();const r={id:'r'+Date.now(),name:'New routine',text:'',days:[]};cfg.routines.push(r);edit=r.id;persist();renderRoutine();renderIdle();
+function newRoutine(){draftIn();const r={id:'r'+Date.now(),name:'New routine',text:'',days:[],times:{}};cfg.routines.push(r);edit=r.id;persist();renderRoutine();renderIdle();
   const n=$('#rname');n.focus();n.select()}
 function deleteRoutine(b){
   if(cfg.routines.length<2)return;
@@ -604,8 +698,10 @@ function deleteRoutine(b){
 
 /* ---------- backup ---------- */
 function exportBackup(){
-  const data={app:'workout-routine',version:1,exported:new Date().toISOString(),cfg,sessions:allSessions().filter(s=>!s.test)};
+  const data={app:'workout-routine',version:1,exported:new Date().toISOString(),cfg,sessions:allSessions().filter(s=>!s.test),skips};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));
+  if(native){URL.revokeObjectURL(url);native('saveFile',{name:'workout-backup-'+new Date().toISOString().slice(0,10)+'.json',data:JSON.stringify(data,null,1)})
+    .then(()=>{LS.set('wr.lastExport',Date.now());renderHistory();toast('Backup saved to Downloads')},()=>toast('Could not save the backup'));return}
   const a=document.createElement('a');a.href=url;a.download='workout-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),5000);LS.set('wr.lastExport',Date.now());renderHistory();toast('Backup saved to Downloads')}
 function importBackup(file){
@@ -613,7 +709,9 @@ function importBackup(file){
   fr.onload=()=>{try{const d=JSON.parse(fr.result);if(!d||!Array.isArray(d.sessions))throw 0;
     let added=0;const ids=new Set(sessions.map(s=>s.id));
     for(const s of d.sessions){if(s&&typeof s.id==='string'&&Number.isFinite(+s.ts)&&!ids.has(s.id)){const o={id:s.id,ts:+s.ts,date:String(s.date||''),mins:+s.mins||0,items:Array.isArray(s.items)?s.items:[],note:String(s.note||'')};if(s.routineId)o.routineId=String(s.routineId);if(s.routine)o.routine=String(s.routine);sessions.push(o);ids.add(s.id);added++}}
-    store();if(d.cfg){cfg=cleanCfg(d.cfg);persist();sel=null;edit=null}
+    store();for(const k of Array.isArray(d.skips)?d.skips:[]){if(k&&typeof k.routineId==='string'&&typeof k.day==='string'&&!skips.some(x=>x.day===k.day&&x.routineId===k.routineId))
+      skips.push({ts:+k.ts||0,day:k.day,routineId:k.routineId,routine:String(k.routine||''),reason:SKIP[k.reason]?k.reason:'busy',detail:String(k.detail||'')})}
+    LS.set('wr.skips',skips);if(d.cfg){cfg=cleanCfg(d.cfg);persist();sel=null;edit=null}
     renderIdle();renderHistory();toast('Imported '+added+' workout'+(added===1?'':'s')+(d.cfg?' and your routines':''))}
    catch(e){toast('That file isn’t a workout backup')}};
   fr.readAsText(file)}
@@ -624,6 +722,7 @@ document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.cl
   if(!$('#v-routine').hidden&&b.dataset.tab!=='routine'){draftIn();persist();renderIdle()}
   showTab(b.dataset.tab)});
 document.addEventListener('click',e=>{
+  if(alarmClick(e))return;
   const f=e.target.closest('[data-feel]');if(f&&run){const r=run.results[run.ph[run.i].ex];r.feel=r.feel===f.dataset.feel?'':f.dataset.feel;save();draw();return}
   const pk=e.target.closest('[data-pick]');if(pk){sel=pk.dataset.pick;LS.set('wr.sel',sel);renderIdle();return}
   const re=e.target.closest('[data-redit]');if(re){draftIn();persist();edit=re.dataset.redit;renderRoutine();renderIdle();return}
@@ -657,6 +756,9 @@ document.addEventListener('click',e=>{
   else act(a)});
 $('#rtext').addEventListener('input',preview);
 $('#amode').addEventListener('change',autoFields);
+$('#sched').addEventListener('change',e=>{const id=e.target.dataset.time,r=id&&rById(id);if(!r)return;
+  if(e.target.value)r.times[openDay]=e.target.value;else delete r.times[openDay];
+  if(!persist())toast('Could not save');renderIdle()});
 ['#sfrom','#sto'].forEach(s=>$(s).addEventListener('change',()=>{bucket=null;renderStats()}));
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#install').hidden=false});
 window.addEventListener('appinstalled',()=>{deferred=null;$('#install').hidden=true;toast('Installed')});
@@ -665,9 +767,13 @@ window.addEventListener('appinstalled',()=>{deferred=null;$('#install').hidden=t
 if(SR)$('#mic').hidden=false;
 renderIdle();renderHistory();show('idle');
 if(LS.get('wr.run',null))showTab('workout');
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')renderWeek()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')renderIdle()});
+if(native){
+  native('askPermission').catch(()=>{});
+  try{window.Capacitor.addListener('Alarms','opened',fromNotification)}catch(e){}
+  fromNotification()}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(!native&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>

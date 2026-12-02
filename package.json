@@ -1,0 +1,27 @@
+{
+  "name": "workout",
+  "version": "1.0.0",
+  "description": "Static files only: no build step, no server code.",
+  "scripts": {
+    "sync": "node scripts/copy-web.js && cap sync android"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lukeloze-ui/workout.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/lukeloze-ui/workout/issues"
+  },
+  "homepage": "https://github.com/lukeloze-ui/workout#readme",
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  },
+  "private": true
+}
