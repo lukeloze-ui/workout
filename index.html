@@ -37,7 +37,7 @@ header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 h1{font-size:34px;line-height:1.05;margin:0 auto 0 0;font-weight:700}
 .pill{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:var(--r);padding:3px 10px;white-space:nowrap}
 .pill:empty{display:none}.pill.on{color:#fff;background:var(--accent);border-color:var(--accent)}
-.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--card);border-radius:var(--r);padding:4px;margin:14px 0 18px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:var(--card);border-radius:var(--r);padding:4px;margin:14px 0 18px}
 .tabs button{border:0;background:none;color:var(--mute);font:600 15px Inter,sans-serif;min-height:44px;border-radius:var(--r);cursor:pointer}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0002}
 button{font:inherit;color:inherit}
@@ -87,8 +87,12 @@ textarea,input[type=number]{width:100%;font:16px/1.45 Inter,sans-serif;color:var
 .card .note{margin:8px 0 0;padding:8px 10px;background:var(--card);border-radius:var(--r);font-size:15px;white-space:pre-wrap}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
 .stat{background:var(--card);border-radius:var(--r);padding:10px 12px}.stat b{display:block;font:700 32px/1 "Barlow Condensed",sans-serif;color:var(--accent)}.stat span{font-size:13px;color:var(--mute)}
-.days{display:flex;gap:6px;flex-wrap:wrap}
-.days button{min-width:48px;min-height:44px;border-radius:var(--r);border:1px solid var(--line);background:none;cursor:pointer;font-weight:600}
+.today-sum{font-size:20px;line-height:1.35;margin:0 0 12px}.done{text-decoration:line-through;color:var(--mute)}
+.sched{list-style:none;margin:18px 0 0;padding:0;border-top:1px solid var(--line)}.sched li{border-bottom:1px solid var(--line)}
+.sched .day{display:grid;grid-template-columns:4.5em minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;min-height:52px;padding:8px;border:0;background:none;text-align:left;cursor:pointer}
+.sched .now{background:var(--card);box-shadow:inset 3px 0 0 var(--accent)}.sched small{color:var(--mute);font-size:13px}.sched .rest{color:var(--mute)}
+.days{display:flex;gap:6px;flex-wrap:wrap;padding:8px}
+.days button{min-width:48px;padding:0 12px;min-height:44px;border-radius:var(--r);border:1px solid var(--line);background:none;cursor:pointer;font-weight:600}
 .days button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
@@ -107,12 +111,20 @@ label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
 <div class="wrap">
 <header><h1>Workout</h1><span id="wake" class="pill"></span><button id="install" class="pill btnish" data-a="install" hidden>Install app</button></header>
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="workout" aria-selected="true">Workout</button>
+  <button role="tab" data-tab="week" aria-selected="true">Week</button>
+  <button role="tab" data-tab="workout" aria-selected="false">Workout</button>
   <button role="tab" data-tab="history" aria-selected="false">History</button>
   <button role="tab" data-tab="routine" aria-selected="false">Routines</button>
 </nav>
 
-<section id="v-workout">
+<section id="v-week">
+  <p class="today-sum" id="todaysum"></p>
+  <div id="todaygo"></div>
+  <ul class="sched" id="sched"></ul>
+  <p class="help">Tap a day to plan it. The plan repeats every week.</p>
+</section>
+
+<section id="v-workout" hidden>
   <div id="idle">
     <div class="picker" id="pick"></div>
     <p class="due" id="due">Loading your routine…</p>
@@ -183,7 +195,6 @@ label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
   <textarea id="rtext" rows="7" spellcheck="false"></textarea>
   <p class="help">Amounts: <b>60s</b> or <b>1m</b> for a timed hold, <b>10</b> for reps, <b>3x8</b> for 3 sets of 8, <b>3x30s</b> for timed sets.</p>
   <div class="sec"><h3>How it reads</h3><ul class="sum" id="rprev"></ul></div>
-  <div class="sec"><h3>Days I aim to do this one</h3><div class="days" id="days"></div></div>
   <button class="link" data-a="delr" id="delr">Delete this routine</button>
   <div class="backup sec">
     <h3>All routines</h3>
@@ -318,7 +329,7 @@ function saveSession(){
   stopMic();
   const ts=run.started,doc={id:'s'+ts,ts,date:new Date(ts).toISOString(),mins:run.mins,routineId:run.routine.id,routine:run.routine.name,items:run.results.map(r=>({name:r.name,kind:r.kind,target:r.target,sets:r.sets,done:Array.from({length:r.sets},(_,k)=>r.done[k]??null),feel:r.feel||''})),note:$('#note').value.trim()};
   sessions=sessions.filter(s=>s.id!==doc.id).concat(doc);store();
-  run=null;$('#note').value='';$('#partial').textContent='';show('idle');renderIdle();renderHistory();toast('Saved')}
+  run=null;$('#note').value='';$('#partial').textContent='';show('idle');renderIdle();renderHistory();showTab('week');toast('Saved')}
 
 /* ---------- voice notes ---------- */
 function setListening(on){listening=on;const m=$('#mic');m.classList.toggle('on',on);m.querySelector('span').textContent=on?'Stop':'Talk';if(!on)$('#partial').textContent=''}
@@ -336,7 +347,24 @@ function show(v){['idle','run','finish'].forEach(k=>$('#'+k).hidden=k!==v)}
 function lastFor(name){for(const s of allSessions()){const it=(s.items||[]).find(i=>i.name===name);if(it&&(it.done||[]).some(v=>v!=null))return{s,it}}return null}
 const rid=s=>s.routineId||'r1';
 const sName=s=>s.routine||(rById(rid(s))||{}).name||'';
+let openDay=null;
+function renderWeek(){
+  const today=new Date(),td=today.getDay(),mon=new Date(today);mon.setHours(12,0,0,0);mon.setDate(mon.getDate()-((td+6)%7));
+  const done=(r,date)=>sessions.some(s=>rid(s)===r.id&&new Date(s.ts).toDateString()===date.toDateString());
+  const label=(r,date)=>done(r,date)?'<s class="done">'+esc(r.name)+'</s>':esc(r.name);
+  const planned=d=>cfg.routines.filter(r=>r.days.includes(d));
+  const now=planned(td),left=now.filter(r=>!done(r,today));
+  $('#todaysum').innerHTML=now.length?'You’ve got '+now.map(r=>'<b>'+label(r,today)+'</b>').join(' and ')+' planned today.'+(left.length?'':' All done.'):'<b>Rest day.</b> Nothing planned today.';
+  $('#todaygo').innerHTML=left.map(r=>'<button class="btn go wide" style="margin-bottom:8px" data-go="'+esc(r.id)+'">Go to '+esc(r.name)+'</button>').join('');
+  $('#sched').innerHTML=ORDER.map((d,i)=>{const date=new Date(mon);date.setDate(mon.getDate()+i);const list=planned(d),open=openDay===d;
+    return'<li><button class="day'+(d===td?' now':'')+'" data-open="'+d+'" aria-expanded="'+open+'"><span><b>'+DAYS[d]+'</b> <small>'+date.getDate()+'</small></span>'+
+      '<span'+(list.length?'':' class="rest"')+'>'+(list.length?list.map(r=>label(r,date)).join(', '):'Rest')+'</span><small>'+(open?'Close':'Edit')+'</small></button>'+
+      (open?'<div class="days">'+cfg.routines.map(r=>'<button data-plan="'+esc(r.id)+'" aria-pressed="'+r.days.includes(d)+'">'+esc(r.name)+'</button>').join('')+'</div>':'')+'</li>'}).join('')}
+function showTab(t){
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));
+  ['week','workout','history','routine'].forEach(k=>$('#v-'+k).hidden=k!==t);if(t==='routine')renderRoutine();if(t==='week')renderWeek()}
 function renderIdle(){
+  renderWeek();
   if(!rById(sel))sel=pickDefault();
   const r=rById(sel),exs=parse(r.text),list=allSessions(),today=new Date(),td=today.getDay(),days=r.days;
   $('#pick').innerHTML=cfg.routines.length>1?cfg.routines.map(x=>'<button data-pick="'+esc(x.id)+'" aria-pressed="'+(x.id===sel)+'"'+(x.days.includes(td)?' class="today"':'')+'>'+esc(x.name)+'</button>').join(''):'';
@@ -367,11 +395,9 @@ function renderRoutine(){
   const r=rById(edit);
   $('#rpick').innerHTML=cfg.routines.map(x=>'<button data-redit="'+esc(x.id)+'" aria-pressed="'+(x.id===edit)+'">'+esc(x.name)+'</button>').join('')+'<button class="add" data-a="newr">+ New routine</button>';
   $('#rname').value=r.name;$('#rtext').value=r.text;$('#rest').value=cfg.rest;$('#ready').value=cfg.ready;$('#voice').checked=!!cfg.voice;
-  $('#days').innerHTML=ORDER.map(d=>'<button data-day="'+d+'" aria-pressed="'+r.days.includes(d)+'">'+DAYS[d]+'</button>').join('');
   const del=$('#delr');del.hidden=cfg.routines.length<2;del.dataset.sure='';del.textContent='Delete this routine';preview()}
 function draftIn(){const r=rById(edit);if(!r)return;
   r.name=$('#rname').value.trim().slice(0,40)||r.name;r.text=$('#rtext').value.trim();
-  r.days=[...document.querySelectorAll('#days button[aria-pressed=true]')].map(b=>+b.dataset.day);
   cfg.rest=Math.max(0,Math.min(600,+$('#rest').value||0));cfg.ready=Math.max(0,Math.min(30,+$('#ready').value||0));cfg.voice=$('#voice').checked}
 function persist(){return LS.set('wr.cfg',cfg)}
 function preview(){const e=parse($('#rtext').value);$('#rprev').innerHTML=e.length?e.map(x=>'<li><span>'+esc(x.name)+'</span><span class="v">'+esc(x.sets>1?x.sets+' sets × ':'')+esc(x.kind==='time'?fmt(x.target)+' hold':x.target?x.target+' reps':'just do it')+'</span></li>').join(''):'<li><span class="v">Nothing yet</span></li>'}
@@ -403,13 +429,14 @@ $('#importfile').addEventListener('change',e=>{const f=e.target.files[0];if(f)im
 /* ---------- events ---------- */
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;
   if(!$('#v-routine').hidden&&b.dataset.tab!=='routine'){draftIn();persist();renderIdle()}
-  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));
-  ['workout','history','routine'].forEach(k=>$('#v-'+k).hidden=k!==b.dataset.tab);if(b.dataset.tab==='routine')renderRoutine()});
+  showTab(b.dataset.tab)});
 document.addEventListener('click',e=>{
   const f=e.target.closest('[data-feel]');if(f&&run){const r=run.results[run.ph[run.i].ex];r.feel=r.feel===f.dataset.feel?'':f.dataset.feel;save();draw();return}
   const pk=e.target.closest('[data-pick]');if(pk){sel=pk.dataset.pick;LS.set('wr.sel',sel);renderIdle();return}
   const re=e.target.closest('[data-redit]');if(re){draftIn();persist();edit=re.dataset.redit;renderRoutine();renderIdle();return}
-  const dy=e.target.closest('[data-day]');if(dy){dy.setAttribute('aria-pressed',dy.getAttribute('aria-pressed')!=='true');return}
+  const op=e.target.closest('[data-open]');if(op){const d=+op.dataset.open;openDay=openDay===d?null:d;renderWeek();$('[data-open="'+d+'"]').focus();return}
+  const pl=e.target.closest('[data-plan]');if(pl){const r=rById(pl.dataset.plan);r.days=r.days.includes(openDay)?r.days.filter(d=>d!==openDay):[...r.days,openDay];if(!persist())toast('Could not save');sel=null;renderIdle();return}
+  const go=e.target.closest('[data-go]');if(go){if(!run){sel=go.dataset.go;LS.set('wr.sel',sel);renderIdle()}showTab('workout');return}
   const del=e.target.closest('[data-del]');if(del){
     if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='Tap again to delete';setTimeout(()=>{if(del.isConnected){del.dataset.sure='';del.textContent='Delete'}},3000);return}
     sessions=sessions.filter(s=>s.id!==del.dataset.del);store();renderHistory();renderIdle();return}
@@ -437,6 +464,8 @@ window.addEventListener('appinstalled',()=>{deferred=null;$('#install').hidden=t
 /* ---------- start-up ---------- */
 if(SR)$('#mic').hidden=false;
 renderIdle();renderHistory();show('idle');
+if(LS.get('wr.run',null))showTab('workout');
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')renderWeek()});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
