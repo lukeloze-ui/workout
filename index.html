@@ -116,6 +116,9 @@ input[type=time]{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg
 .sheet{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;justify-content:center;z-index:5}
 .sheet>div{background:var(--bg);width:100%;max-width:600px;max-height:92vh;overflow:auto;padding:16px 16px calc(20px + var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)));border-radius:12px 12px 0 0}
 .sheet h2{margin:0 0 10px;font-size:28px}.sheet .row{margin-bottom:8px}
+body::before,body::after{content:"";position:fixed;left:0;right:0;background:var(--bg);z-index:4;pointer-events:none}
+body::before{top:0;height:var(--safe-area-inset-top,env(safe-area-inset-top,0px))}
+body::after{bottom:0;height:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.arc,.toast{transition:none}}
 @media(max-width:380px){.tabs button{font-size:12.5px}.ctrl{grid-template-columns:repeat(3,minmax(0,1fr))}.ctrl .go{grid-column:1/-1}}
@@ -226,13 +229,13 @@ input[type=time]{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg
   <input type="text" id="rname" maxlength="40" autocomplete="off" style="margin-bottom:14px">
   <label for="rtext">One exercise per line: name — amount</label>
   <textarea id="rtext" rows="7" spellcheck="false"></textarea>
-  <p class="help">Amounts: <b>60s</b> or <b>1m</b> for a timed hold, <b>10</b> for reps, <b>3x8</b> for 3 sets of 8, <b>3x30s</b> for timed sets.</p>
+  <p class="help">Amounts: <b>60s</b> or <b>1m</b> for a timed hold, <b>10</b> for reps, <b>3x8</b> for 3 sets of 8, <b>3x30s</b> for timed sets. Add a rest after a comma: <b>10x5s, 3s</b> is ten 5s holds with 3s between. Without one, the default below is used.</p>
   <div class="sec"><h3>How it reads</h3><ul class="sum" id="rprev"></ul></div>
   <button class="link" data-a="delr" id="delr">Delete this routine</button>
   <div class="backup sec">
     <h3>All routines</h3>
     <div class="grid2">
-      <div><label for="rest">Rest between sets (s)</label><input type="number" id="rest" min="0" max="600" inputmode="numeric"></div>
+      <div><label for="rest">Default rest between sets (s)</label><input type="number" id="rest" min="0" max="600" inputmode="numeric"></div>
       <div><label for="ready">Get-ready countdown (s)</label><input type="number" id="ready" min="0" max="30" inputmode="numeric"></div>
     </div>
     <div style="margin-top:12px"><label for="amode">Auto-adjust targets after each workout</label>
@@ -295,12 +298,18 @@ const native=window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacit
 let run=null,ac=null,wl=null,rec=null,listening=false,deferred=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
-function parse(t){return String(t).split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
+// An optional rest between sets goes after a comma: "10x5s, 3s" (or "3s rest").
+const REST=/\s*,\s*(?:rest\s*)?(\d+)\s*(s|secs?|seconds|m|mins?|minutes)(?:\s*rest)?\s*$/i;
+function splitRest(l){const m=l.match(REST);return m&&/\d/.test(l.slice(0,m.index))
+  ?{body:l.slice(0,m.index),tail:l.slice(m.index),rest:Math.min(600,+m[1]*(/^m/i.test(m[2])?60:1))}:{body:l,tail:'',rest:null}}
+const restOf=e=>e.rest??cfg.rest;
+function parse(t){return String(t).split('\n').map(l=>l.trim()).filter(Boolean).map(line=>{
+  const {body:l,rest}=splitRest(line);
   const m=l.match(/^(.*\S)\s*(?:—|–|\||:|\s-\s)\s*([^—–|:]+)$/);let name=m?m[1]:l,val=m?m[2].trim():'',sets=1,target=0,kind='reps';
   const x=val.match(/^(\d+)\s*[x×]\s*(.+)$/i);if(x){sets=+x[1];val=x[2].trim()}
   const s=val.match(/^(\d+(?:\.\d+)?)\s*(s|secs?|seconds|m|mins?|minutes)$/i);
   if(s){kind='time';target=Math.round(+s[1]*(/^m/i.test(s[2])?60:1))}else{const r=val.match(/^(\d+)/);target=r?+r[1]:0}
-  return{name,kind,target,sets:Math.max(1,Math.min(sets,20))}})}
+  return{name,kind,target,sets:Math.max(1,Math.min(sets,20)),rest}})}
 const fmt=s=>{s=Math.max(0,Math.round(s));return s>=60?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):s+'s'};
 const amt=e=>(e.sets>1?e.sets+'×':'')+(e.kind==='time'?fmt(e.target):(e.target||'✓'));
 const doneTxt=r=>{const d=(r.done||[]).slice(0,r.sets);if(!d.some(v=>v!=null))return'skipped';return d.map(v=>v==null?'–':r.kind==='time'?fmt(v):v).join(', ')+(r.kind==='time'&&r.target?' / '+fmt(r.target):r.target?' / '+r.target:'')};
@@ -323,7 +332,7 @@ function letSleep(){if(native)native('keepScreen',{on:false}).catch(()=>{});try{
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&run&&!run.over&&!wl)keepAwake()});
 
 /* ---------- running a workout ---------- */
-function phasesOf(exs){const p=[];exs.forEach((e,i)=>{for(let s=0;s<e.sets;s++){if(s>0&&cfg.rest>0)p.push({t:'rest',ex:i,set:s});p.push({t:'work',ex:i,set:s})}});return p}
+function phasesOf(exs){const p=[];exs.forEach((e,i)=>{for(let s=0;s<e.sets;s++){if(s>0&&restOf(e)>0)p.push({t:'rest',ex:i,set:s});p.push({t:'work',ex:i,set:s})}});return p}
 const now=()=>performance.now();
 const elapsed=()=>(run.acc+(run.paused?0:now()-run.t0))/1000;
 function save(){if(run&&!run.over)LS.set('wr.run',{exs:run.exs,results:run.results,i:run.i,started:run.started,routine:run.routine,stamp:Date.now()})}
@@ -337,7 +346,8 @@ function enter(i){
   if(i>=run.ph.length){finish();return}
   run.i=i;run.acc=0;run.t0=now();run.paused=false;run.last=null;
   const p=run.ph[i],e=run.exs[p.ex];
-  if(p.t==='rest'){run.sub='rest';run.dur=cfg.rest;speak('Rest')}
+  if(p.t==='rest'){run.sub='rest';run.dur=restOf(e);speak('Rest')}
+  else if(e.kind==='time'&&e.rest!=null&&p.set>0){run.sub='go';run.dur=e.target;beep(1100,.25);buzz(150);speak('Go')}
   else if(e.kind==='time'){run.sub=cfg.ready>0?'ready':'go';run.dur=cfg.ready>0?cfg.ready:e.target;speak(e.name+(e.sets>1?', set '+(p.set+1):''))}
   else{run.sub='reps';run.reps=e.target||0;speak(e.name+(e.target?', '+e.target:'')+(e.sets>1?', set '+(p.set+1):''))}
   save();draw()}
@@ -349,7 +359,7 @@ function tick(){
   if(rem>0&&w<=3&&w!==run.last){run.last=w;beep(660,.09)}
   if(rem<=0){
     if(run.sub==='ready'){const e=run.exs[run.ph[run.i].ex];run.sub='go';run.dur=e.target;run.acc=0;run.t0=now();run.last=null;beep(1100,.25);buzz(150);speak('Go');draw();return}
-    if(run.sub==='go'){record(run.dur);beep(1320,.45);buzz([200,80,200]);const n=run.ph[run.i+1];if(n&&n.t==='work'&&run.exs[n.ex].kind==='time'&&cfg.voice)setTimeout(()=>speak('Switch'),450);next();return}
+    if(run.sub==='go'){record(run.dur);beep(1320,.45);buzz([200,80,200]);const n=run.ph[run.i+1];if(n&&n.t==='work'&&n.ex!==run.ph[run.i].ex&&run.exs[n.ex].kind==='time'&&cfg.voice)setTimeout(()=>speak('Switch'),450);next();return}
     if(run.sub==='rest'){beep(1100,.3);buzz(200);next();return}}
   clock()}
 setInterval(tick,200);
@@ -418,9 +428,10 @@ function adjustments(){
     // Leave it alone if the target was edited during the workout.
     if(n==null||e.target!==r.target||n===e.target)continue;
     // Replace only the amount, keeping the name, set count and any trailing words.
-    lines[i]=r.kind==='time'
-      ?lines[i].replace(/\d+(?:\.\d+)?\s*(?:seconds|minutes|secs?|mins?|s|m)\s*$/i,n+'s')
-      :lines[i].replace(/((?:—|–|\||:|\s-\s)\s*(?:\d+\s*[x×]\s*)?)\d+([^—–|:]*)$/i,'$1'+n+'$2');
+    const part=splitRest(lines[i].trimEnd());
+    lines[i]=(r.kind==='time'
+      ?part.body.replace(/\d+(?:\.\d+)?\s*(?:seconds|minutes|secs?|mins?|s|m)\s*$/i,n+'s')
+      :part.body.replace(/((?:—|–|\||:|\s-\s)\s*(?:\d+\s*[x×]\s*)?)\d+([^—–|:]*)$/i,'$1'+n+'$2'))+part.tail;
     const show=v=>r.kind==='time'?fmt(v):v+' reps';
     changes.push({name:r.name,from:show(e.target),to:show(n)})}
   return{routine,changes,text:lines.join('\n')}}
@@ -687,7 +698,7 @@ function draftIn(){const r=rById(edit);if(!r)return;
   cfg.rest=Math.max(0,Math.min(600,+$('#rest').value||0));cfg.ready=Math.max(0,Math.min(30,+$('#ready').value||0));cfg.voice=$('#voice').checked;
   cfg=cleanCfg({...cfg,auto:{mode:$('#amode').value,pct:$('#avpct').value,sec:$('#avsec').value,reps:$('#avreps').value}})}
 function persist(){return LS.set('wr.cfg',cfg)}
-function preview(){const e=parse($('#rtext').value);$('#rprev').innerHTML=e.length?e.map(x=>'<li><span>'+esc(x.name)+'</span><span class="v">'+esc(x.sets>1?x.sets+' sets × ':'')+esc(x.kind==='time'?fmt(x.target)+' hold':x.target?x.target+' reps':'just do it')+'</span></li>').join(''):'<li><span class="v">Nothing yet</span></li>'}
+function preview(){const e=parse($('#rtext').value);$('#rprev').innerHTML=e.length?e.map(x=>'<li><span>'+esc(x.name)+'</span><span class="v">'+esc(x.sets>1?x.sets+' sets × ':'')+esc(x.kind==='time'?fmt(x.target)+' hold':x.target?x.target+' reps':'just do it')+(x.sets>1?' · '+esc(fmt(x.rest??(+$('#rest').value||0)))+' rest':'')+'</span></li>').join(''):'<li><span class="v">Nothing yet</span></li>'}
 function saveCfg(){draftIn();toast(persist()?'Saved':'Could not save');renderIdle();renderRoutine()}
 function newRoutine(){draftIn();const r={id:'r'+Date.now(),name:'New routine',text:'',days:[],times:{}};cfg.routines.push(r);edit=r.id;persist();renderRoutine();renderIdle();
   const n=$('#rname');n.focus();n.select()}
@@ -755,6 +766,7 @@ document.addEventListener('click',e=>{
   else if(a==='mic'){if(listening)stopMic();else startMic()}
   else act(a)});
 $('#rtext').addEventListener('input',preview);
+$('#rest').addEventListener('input',preview);
 $('#amode').addEventListener('change',autoFields);
 $('#sched').addEventListener('change',e=>{const id=e.target.dataset.time,r=id&&rById(id);if(!r)return;
   if(e.target.value)r.times[openDay]=e.target.value;else delete r.times[openDay];
